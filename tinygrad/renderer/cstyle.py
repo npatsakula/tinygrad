@@ -262,10 +262,25 @@ class ClangRenderer(CStyleLanguage):
       # to just jump at the start of a shellcode without having to deal with symbols or trampolines at all. This is better than having to inline
       # wmma function every time it is called or wasting complexity on a symbol parsing and a memory page on trampoline.
       out, dt1, dt2 = self.render_dtype(dtype_in.vec(N*N)), self.render_dtype(dtype_in.vec(N)), self.render_dtype(dtype_in.vec(M))
-      prefix += [f"""static {out} __{name}({dt1} data1, {dt2} data2, {out} data0){{
+      is_32x32 = N == 32 and M == 32
+      num_z_rows = 64 if is_32x32 else 16
+      if not is_32x32:
+        # Original 16x16 path
+        prefix += [f"""static {out} __{name}({dt1} data1, {dt2} data2, {out} data0){{
   AMX_SET(0);\n  for(int ridx0 = 0; ridx0 < 16; ridx0++){{ AMX(4, (int *)(&data0), 0ull<<62 | (ridx0*4ull)<<56 | ridx0*64ull); }}
   AMX(0, (int *)(&data2), 0ull<<62); AMX(1, (int *)(&data1), 0ull<<62); AMX(12, 0, 0ull);
   for(int ridx0 = 0; ridx0 < 16; ridx0++){{ AMX(5, (int *)(&data0), 0ull<<62 | (ridx0*4ull)<<56 | ridx0*64ull); }}
+  AMX_SET(1);\n  return data0;\n}}"""]
+      else:
+        # 32x32 path: 4 tiles using all 4 Z register accumulators
+        # Load X/Y with column select bits, then 4 fma32 with different Z groups
+        prefix += [f"""static {out} __{name}({dt1} data1, {dt2} data2, {out} data0){{
+  AMX_SET(0);
+  for(int ridx0 = 0; ridx0 < 64; ridx0++){{ AMX(4, (int *)(&data0), 0ull<<62 | (ridx0*4ull)<<56 | ridx0*64ull); }}
+  AMX(0, (int *)(&data2), 0ull<<62); AMX(0, (int *)(&data2), 1ull<<56 | 64ull);
+  AMX(1, (int *)(&data1), 0ull<<62); AMX(1, (int *)(&data1), 1ull<<56 | 64ull);
+  AMX(12, 0, 0ull); AMX(12, 0, 0x100040ull); AMX(12, 0, 0x200040ull); AMX(12, 0, 0x300080ull);
+  for(int ridx0 = 0; ridx0 < 64; ridx0++){{ AMX(5, (int *)(&data0), 0ull<<62 | (ridx0*4ull)<<56 | ridx0*64ull); }}
   AMX_SET(1);\n  return data0;\n}}"""]
     return prefix
   def _render_body(self, function_name, kernel, bufs, uops, pref=None) -> str: return super().render_kernel(function_name, kernel, bufs, uops, pref)

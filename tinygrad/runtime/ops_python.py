@@ -185,9 +185,15 @@ class PythonProgram:
             def c_map(lane, elem): return (lane, elem)
             values[i] = wmma_helper(8, 16, 16, 16, 8, a_elem, b_elem, c_map)
           elif device == "CPU":
-            def elem(x, col, row, _): return x[col+row][0] # k is always 0
-            def c_map(lane, elem): return (elem%16, elem//16)
-            values[i] = wmma_helper(1, 1, 16, 16, 256, elem, elem, c_map)
+            if dims == (32, 32, 1):
+              # 32x32 = 4 tiles of 16x16 using all 4 AMX Z register accumulators
+              def elem_32(x, col, row, _): return x[col + row][0]  # k is always 0
+              def c_map_32(lane, elem): return (elem // 32, elem % 32)  # row-major 32x32
+              values[i] = wmma_helper(1, 1, 32, 32, 1024, elem_32, elem_32, c_map_32)
+            else:
+              def elem(x, col, row, _): return x[col+row][0] # k is always 0
+              def c_map(lane, elem): return (elem%16, elem//16)
+              values[i] = wmma_helper(1, 1, 16, 16, 256, elem, elem, c_map)
           else: raise NotImplementedError(f"unimplemented tensor core {arg}")
         elif uop in GroupOp.ALU:
           assert all_same([len(x) for x in src_values]), f"{[len(x) for x in src_values]} doesn't match on {uop}"

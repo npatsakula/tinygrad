@@ -141,11 +141,20 @@ metal = [TensorCore(dims=(8,8,8), threads=32, elements_per_thread=(2,2,2), dtype
                 (dtypes.half,dtypes.half),(dtypes.bfloat16,dtypes.float),(dtypes.bfloat16,dtypes.bfloat16)]]
 
 # ***** Apple AMX *****
+# AMX has 64 Z registers organized as 4 independent 16-row accumulator groups.
+# Using 32x32 tiles allows us to use all 4 accumulators for 4x throughput.
 
-amx = [TensorCore(dims=(sz,sz,1), threads=1, elements_per_thread=(sz,sz,sz*sz), dtype_in=dt, dtype_out=dt,
-                  swizzle=(((), ('u0', 'u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7'), ()),
-                           ((), ('u4', 'u5', 'u6', 'u7', 'u0', 'u1', 'u2', 'u3'), ())),
-                  opts=("u0","u0","u0","u0","u1","u1","u1","u1")) for dt,sz in [(dt, 64 // dt.itemsize) for dt in [dtypes.float]]]
+amx = [TensorCore(
+  dims=(32, 32, 1),                    # 32x32 = 4 tiles of 16x16
+  threads=1,                            # Single-threaded
+  elements_per_thread=(32, 32, 1024),  # A:32, B:32, C:1024 (4x256)
+  dtype_in=dt,
+  dtype_out=dt,
+  opts=("u0","u0","u0","u0","u0",      # 5 axes for dim 0 (2^5=32)
+        "u1","u1","u1","u1","u1"),     # 5 axes for dim 1 (2^5=32)
+  swizzle=(((), ('u0','u1','u2','u3','u4','u5','u6','u7','u8','u9'), ()),
+           ((), ('u5','u6','u7','u8','u9','u0','u1','u2','u3','u4'), ()))
+) for dt in [dtypes.float]]
 
 # ***** Intel ****
 

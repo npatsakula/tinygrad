@@ -38,14 +38,58 @@ def lcast(input_type:DType, output_type:DType):
 def render_wmma_amx(ctx, wmma: UOp) -> str:
   def AMX(op, gpr): return f'call void asm sideeffect ".word (0x201000+($0<<5)+0$1-((0$1>>4)*6))", "i,r,~{{memory}}"(i32 {op}, i64 {gpr}) #0; AMX'
 
-  return "\n".join([
+  dims = wmma.arg[1]  # (N, M, K)
+  is_32x32 = dims[0] == 32 and dims[1] == 32
+  num_z_rows = 64 if is_32x32 else 16
+
+  lines = [
+    # Store inputs to aux buffers
     *[f'  store {ldt(src.dtype)} {ctx[src]}, {ldt(src.dtype.ptr())} {ctx[wmma]}_amx{i}, align {src.dtype.itemsize}' for i,src in enumerate(wmma.src)],
-      f'  call void asm sideeffect "nop\\0Anop\\0Anop\\0A.word ({0x201000 + (17 << 5) + 0})", "~{{memory}}"() #0; AMX set',             # set
-    *[f'  {ctx[wmma]}_ld{i} = add i64 {ctx[wmma]}_ptr_amx2, {i*4<<56 | i*64}\n  {AMX(4,f"{ctx[wmma]}_ld{i}")} ldz' for i in range(16)], # ldz
-      f'  {AMX(0, f"{ctx[wmma]}_ptr_amx1")} ldx\n  {AMX(1, f"{ctx[wmma]}_ptr_amx0")} ldy\n  {AMX(12, 0)} fma32',                        # ldx ldy fma
-    *[f'  {ctx[wmma]}_st{i} = add i64 {ctx[wmma]}_ptr_amx2, {i*4<<56 | i*64}\n  {AMX(5,f"{ctx[wmma]}_st{i}")} stz' for i in range(16)], # stz
-      f'  call void asm sideeffect "nop\\0Anop\\0Anop\\0A.word ({0x201000 + (17 << 5) + 1})", "~{{memory}}"() #0; AMX clr',             # clr
-      f'  {ctx[wmma]} = load {ldt(wmma.dtype)}, ptr {ctx[wmma]}_amx2, align {wmma.dtype.itemsize}'])
+    # AMX set
+    f'  call void asm sideeffect "nop\\0Anop\\0Anop\\0A.word ({0x201000 + (17 << 5) + 0})", "~{{memory}}"() #0; AMX set',
+    # Zero Z rows
+    *[f'  {ctx[wmma]}_ld{i} = add i64 {ctx[wmma]}_ptr_amx2, {i*4<<56 | i*64}\n  {AMX(4,f"{ctx[wmma]}_ld{i}")} ldz' for i in range(num_z_rows)],
+  ]
+
+  if not is_32x32:
+    # Original 16x16 path
+    lines += [
+      f'  {AMX(0, f"{ctx[wmma]}_ptr_amx1")} ldx',
+      f'  {AMX(1, f"{ctx[wmma]}_ptr_amx0")} ldy',
+      f'  {AMX(12, 0)} fma32',
+    ]
+  else:
+    # 32x32 path: 4 tiles using all 4 Z register accumulators
+    # Load X with column select: load 32 elements into X register (16 at a time)
+    lines += [
+      # Load X columns 0-15 from elements 0-15
+      f'  {AMX(0, f"{ctx[wmma]}_ptr_amx1")} ldx',
+      # Load X columns 16-31 from elements 16-31 (offset 64 bytes, column select 1)
+      f'  {ctx[wmma]}_ldx1 = add i64 {ctx[wmma]}_ptr_amx1, {1<<56 | 64}',
+      f'  {AMX(0, f"{ctx[wmma]}_ldx1")} ldx',
+      # Load Y columns 0-15 from elements 0-15
+      f'  {AMX(1, f"{ctx[wmma]}_ptr_amx0")} ldy',
+      # Load Y columns 16-31 from elements 16-31 (offset 64 bytes, column select 1)
+      f'  {ctx[wmma]}_ldy1 = add i64 {ctx[wmma]}_ptr_amx0, {1<<56 | 64}',
+      f'  {AMX(1, f"{ctx[wmma]}_ldy1")} ldy',
+      # 4 fma32 with different Z row groups and X/Y offsets
+      # GPR = (z_group << 20) | (x_offset << 10) | y_offset
+      f'  {AMX(12, 0)} fma32',          # Tile (0,0): z=0, x=0, y=0
+      f'  {AMX(12, 0x100040)} fma32',   # Tile (0,16): z=1, x=0, y=64
+      f'  {AMX(12, 0x200040)} fma32',   # Tile (16,0): z=2, x=0, y=64
+      f'  {AMX(12, 0x300080)} fma32',   # Tile (16,16): z=3, x=64, y=64
+    ]
+
+  lines += [
+    # Store Z rows
+    *[f'  {ctx[wmma]}_st{i} = add i64 {ctx[wmma]}_ptr_amx2, {i*4<<56 | i*64}\n  {AMX(5,f"{ctx[wmma]}_st{i}")} stz' for i in range(num_z_rows)],
+    # AMX clr
+    f'  call void asm sideeffect "nop\\0Anop\\0Anop\\0A.word ({0x201000 + (17 << 5) + 1})", "~{{memory}}"() #0; AMX clr',
+    # Load result
+    f'  {ctx[wmma]} = load {ldt(wmma.dtype)}, ptr {ctx[wmma]}_amx2, align {wmma.dtype.itemsize}'
+  ]
+
+  return "\n".join(lines)
 
 def render_wmma_amd(ctx, wmma: UOp, cdna=False) -> str:
   dt_map = {dtypes.half: "f16", dtypes.float: "f32", dtypes.ushort: "bf16.1k" if cdna else "bf16", dtypes.bfloat16: "bf16.1k" if cdna else "bf16",

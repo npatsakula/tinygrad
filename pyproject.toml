@@ -72,9 +72,16 @@ testing_minimal = [
   "pytest-timeout",
   "pytest-split",
   "hypothesis>=6.148.9",
-  "z3-solver<4.15.4",  # 4.15.4 has a segfault when creating many z3.Context()
+  "z3-solver<4.15.4",    # 4.15.4 has a segfault when creating many z3.Context()
 ]
-testing_unit = ["tinygrad[testing_minimal]", "tqdm", "safetensors", "tabulate", "openai", "ggml-python"]
+testing_unit = [
+  "tinygrad[testing_minimal]",
+  "tqdm",
+  "safetensors",
+  "tabulate",
+  "openai",
+  "ggml-python",
+]
 testing = [
   "tinygrad[testing_unit]",
   "pillow",
@@ -148,13 +155,8 @@ module = "extra.*"
 follow_imports = "skip"
 
 
-
 [tool.pytest.ini_options]
-norecursedirs = [
-  "extra",
-  ".hypothesis",
-  ".git",
-]
+norecursedirs = ["extra", ".hypothesis", ".git"]
 timeout = 300
 timeout_method = "thread"
 timeout_func_only = true
@@ -193,32 +195,32 @@ exclude = [
 
 [tool.ruff.lint]
 select = [
-  "F",  # Pyflakes
+  "F",    # Pyflakes
   "W6",
   "E71",
   "E72",
-  "E112",   # no-indented-block
-  "E113",   # unexpected-indentation
-  "E203",   # whitespace-before-punctuation
-  "E272",   # multiple-spaces-before-keyword
-  "E275",   # missing-whitespace-after-keyword
-  "E303",   # too-many-blank-lines
-  "E304",   # blank-line-after-decorator
-  "E501",   # line-too-long
+  "E112", # no-indented-block
+  "E113", # unexpected-indentation
+  "E203", # whitespace-before-punctuation
+  "E272", # multiple-spaces-before-keyword
+  "E275", # missing-whitespace-after-keyword
+  "E303", # too-many-blank-lines
+  "E304", # blank-line-after-decorator
+  "E501", # line-too-long
   # "E502",
-  "E702",   # multiple-statements-on-one-line-semicolon
-  "E703",   # useless-semicolon
-  "E731",   # lambda-assignment
-  "W191",   # tab-indentation
-  "W291",   # trailing-whitespace
-  "W293",   # blank-line-with-whitespace
-  "UP039",  # unnecessary-class-parentheses
-  "C416",   # unnecessary-comprehension
-  "RET506", # superfluous-else-raise
-  "RET507", # superfluous-else-continue
-  "A",      # builtin-variable-shadowing, builtin-argument-shadowing, builtin-attribute-shadowing
-  "FURB110",# if-exp-instead-of-or-operator
-  "RUF018", # assignment-in-assert
+  "E702",    # multiple-statements-on-one-line-semicolon
+  "E703",    # useless-semicolon
+  "E731",    # lambda-assignment
+  "W191",    # tab-indentation
+  "W291",    # trailing-whitespace
+  "W293",    # blank-line-with-whitespace
+  "UP039",   # unnecessary-class-parentheses
+  "C416",    # unnecessary-comprehension
+  "RET506",  # superfluous-else-raise
+  "RET507",  # superfluous-else-continue
+  "A",       # builtin-variable-shadowing, builtin-argument-shadowing, builtin-attribute-shadowing
+  "FURB110", # if-exp-instead-of-or-operator
+  "RUF018",  # assignment-in-assert
 ]
 
 # detect unused imports in examples
@@ -251,7 +253,16 @@ select = [
   "F541",
   "F841",
 ]
-"tinygrad/runtime/autogen/**/*.py" = ["E501", "F401", "E722", "E731", "F821", "A006", "A002", "F811"]
+"tinygrad/runtime/autogen/**/*.py" = [
+  "E501",
+  "F401",
+  "E722",
+  "E731",
+  "F821",
+  "A006",
+  "A002",
+  "F811",
+]
 "tinygrad/runtime/autogen/amd/**/*.py" = ["E501"]
 "test/amd/**/*.py" = ["F403", "F405"]
 
